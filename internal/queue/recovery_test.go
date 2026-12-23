@@ -20,6 +20,14 @@ func TestWorkerProcessCrashRecovery(t *testing.T) {
 	defer cancel()
 	kind := "crash-" + rand.Text()
 	putWorkerJob(t, ctx, store, kind, kind)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := store.DB.ExecContext(ctx, `DELETE FROM jobs WHERE id = $1`, kind); err != nil {
+			t.Errorf("clean up crash demo job: %v", err)
+		}
+	})
+	t.Logf("submitted %s; starting the first worker process", kind)
 
 	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCrashWorkerHelper$")
 	child.Env = append(os.Environ(), "QUEUE_CRASH_TEST_KIND="+kind)
@@ -43,6 +51,7 @@ func TestWorkerProcessCrashRecovery(t *testing.T) {
 	if err != nil || strings.TrimSpace(line) != "claimed "+kind {
 		t.Fatalf("first worker never entered its handler: %q, %v", line, err)
 	}
+	t.Logf("first worker claimed the job; killing PID %d", child.Process.Pid)
 	if err := child.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +76,8 @@ func TestWorkerProcessCrashRecovery(t *testing.T) {
 	if processed, err := replacement.RunOne(ctx); err != nil || processed {
 		t.Fatalf("replacement must wait for lease expiration: processed=%v err=%v", processed, err)
 	}
+	t.Logf("replacement could not claim early; waiting for the PostgreSQL lease deadline %s", job.LeaseExpiresAt.Format(time.RFC3339Nano))
 	waitForDBTime(t, ctx, store, *job.LeaseExpiresAt)
-	// The child's final heartbeat may have raced with termination. Wait for the
-	// stored deadline, rather than inferring it from the original lease duration.
 	if processed, err := replacement.RunOne(ctx); err != nil || !processed {
 		t.Fatalf("replacement failed to finish expired job: processed=%v err=%v", processed, err)
 	}
@@ -77,6 +85,7 @@ func TestWorkerProcessCrashRecovery(t *testing.T) {
 	if err != nil || got.Status != "succeeded" || got.Attempts != 2 || got.ClaimedBy == nil || *got.ClaimedBy != "replacement" {
 		t.Fatalf("recovered job state: %+v err=%v", got, err)
 	}
+	t.Logf("%s completed %s on attempt %d", *got.ClaimedBy, got.ID, got.Attempts)
 }
 
 func TestCrashWorkerHelper(t *testing.T) {
