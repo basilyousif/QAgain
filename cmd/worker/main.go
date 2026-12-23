@@ -19,18 +19,19 @@ import (
 
 func main() {
 	poll := flag.Duration("poll", 250*time.Millisecond, "how often to check for a job when idle")
+	lease := flag.Duration("lease", queue.DefaultLease, "how long a worker owns a job between heartbeats")
 	flag.Parse()
-	if *poll <= 0 || flag.NArg() != 0 {
+	if *poll <= 0 || *lease < 3*time.Millisecond || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*poll); err != nil {
+	if err := run(*poll, *lease); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(poll time.Duration) error {
+func run(poll, lease time.Duration) error {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		return errors.New("set DATABASE_URL to the PostgreSQL connection string")
@@ -55,6 +56,7 @@ func run(poll time.Duration) error {
 		Store: queue.Store{DB: db},
 		ID:    id,
 		Kind:  "echo",
+		Lease: lease,
 		Handle: func(_ context.Context, job queue.Job) error {
 			slog.Info("echo job", "id", job.ID, "worker", id, "payload", string(job.Payload))
 			return nil

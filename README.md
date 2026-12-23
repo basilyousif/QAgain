@@ -57,7 +57,15 @@ foreach ($i in 1..6) {
 
 A job starts as `pending`, becomes `running` when claimed, and ends as `succeeded` or `failed`. The API exposes the worker ID and timestamps after a claim. Unsupported job kinds stay pending until a matching worker is available.
 
-PostgreSQL selects and marks one job running in one statement. `FOR UPDATE SKIP LOCKED` lets a worker claim the next eligible row while another worker holds a row lock. The job handler runs after the statement releases its lock. A worker that exits abruptly may leave a job running. Expiring claims and retries are the next milestone.
+PostgreSQL selects and marks one job running in one statement. `FOR UPDATE SKIP LOCKED` lets a worker claim the next eligible row while another worker holds a row lock. The job handler runs after the statement releases its lock. ## Crash recovery and retries
+
+Claims last 30 seconds by default. A healthy worker renews its claim every third of that window. A worker process that crashes stops renewing, and another worker of the same kind can claim the job after the deadline. The worker ID, attempt number, and unexpired lease must all match when recording completion.
+
+A job gets up to three attempts. Handler errors make a job available again after one second on the first failure and two seconds on the second. A crash makes the job eligible as soon as its lease expires. If the last attempt fails or expires, the job becomes `failed`. Workers check this when they poll for work.
+
+A handler can still perform a side effect and crash before PostgreSQL records completion. Retried handlers should make those effects safe to repeat, for example by using the job ID as an idempotency key in the destination system.
+
+Use `go run ./cmd/worker -lease 3s` for a shorter local lease. Stop older worker processes before running this version against an existing database. The migration makes old `running` jobs eligible for recovery.
 
 ## API
 
@@ -80,3 +88,5 @@ go vet ./...
 ```
 
 The PostgreSQL tests check that concurrent submissions create one row, conflicting submissions preserve the original job, and jobs survive reopening the database connection. The worker tests hold two handlers open together and verify distinct job IDs. A separate test locks a pending row and verifies that a second database connection can claim another row before the first lock is released. The HTTP validation tests also run without a database.
+
+The recovery tests also kill a child Go worker process, wait for the persisted lease deadline, and verify another worker completes the next attempt. They cover heartbeats, early retry rejection, stale completion rejection, and retry exhaustion.

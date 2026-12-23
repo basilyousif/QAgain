@@ -76,7 +76,7 @@ func TestWorkersProcessDifferentJobsConcurrently(t *testing.T) {
 			t.Fatal("both workers did not enter their handlers concurrently")
 		}
 	}
-	if _, err := first.Claim(ctx, "worker-c", kind); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := first.Claim(ctx, "worker-c", kind, DefaultLease); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("another worker should not claim either running job: %v", err)
 	}
 	close(release)
@@ -119,37 +119,18 @@ func TestClaimSkipsLockedJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job, err := store.Claim(ctx, "worker-b", kind)
+	job, err := store.Claim(ctx, "worker-b", kind, DefaultLease)
 	if err != nil || job.ID != second {
 		t.Fatalf("claim must skip the locked job: %+v, err=%v", job, err)
 	}
-	if err := store.finish(ctx, second, "worker-a", true); !errors.Is(err, ErrClaimLost) {
+	if err := store.finish(ctx, second, "worker-a", job.Attempts, true); !errors.Is(err, ErrClaimLost) {
 		t.Fatalf("completion by wrong worker should fail: %v", err)
 	}
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	job, err = store.Claim(ctx, "worker-a", kind)
+	job, err = store.Claim(ctx, "worker-a", kind, DefaultLease)
 	if err != nil || job.ID != first {
 		t.Fatalf("the unlocked job should still be claimable: %+v, err=%v", job, err)
-	}
-}
-
-func TestWorkerRecordsHandlerFailure(t *testing.T) {
-	store := Store{DB: openTestDB(t)}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	kind := "test-" + rand.Text()
-	putWorkerJob(t, ctx, store, kind, kind)
-	worker := Worker{
-		Store: store, Kind: kind, ID: "worker-a",
-		Handle: func(context.Context, Job) error { return errors.New("example handler error") },
-	}
-	if claimed, err := worker.RunOne(ctx); err != nil || !claimed {
-		t.Fatalf("worker did not record handler failure: claimed=%v, err=%v", claimed, err)
-	}
-	job, err := store.Get(ctx, kind)
-	if err != nil || job.Status != "failed" || job.FinishedAt == nil {
-		t.Fatalf("expected a finished job with failed status: %+v, err=%v", job, err)
 	}
 }
