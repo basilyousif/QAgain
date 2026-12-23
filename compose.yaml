@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: taskqueue
+      POSTGRES_USER: taskqueue
+      POSTGRES_PASSWORD: local-queue
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - queue-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "taskqueue", "-d", "taskqueue"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  queue-data:
