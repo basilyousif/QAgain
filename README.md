@@ -1,6 +1,6 @@
 # Distributed Task Queue
 
-A Go service for submitting background jobs and storing them in PostgreSQL. This first milestone is the durable submission API. Submitted jobs stay `pending` until workers are added.
+A Go service for submitting background jobs and storing them in PostgreSQL. Go workers claim independent jobs and record the outcome in PostgreSQL.
 
 ## Try it locally
 
@@ -37,6 +37,28 @@ curl -fsS -X PUT http://127.0.0.1:8080/jobs/report-december \
 curl -fsS http://127.0.0.1:8080/jobs/report-december
 ```
 
+## Run workers
+
+Start two instances of the worker in separate terminals. Set the same `DATABASE_URL` in each terminal as the API.
+
+```powershell
+go run ./cmd/worker
+```
+
+Both workers accept `echo` jobs and log the payload. Each instance gets its own worker ID. Submit several jobs with different IDs to give both workers work to claim.
+
+```powershell
+foreach ($i in 1..6) {
+  $id = 'echo-' + [guid]::NewGuid().ToString('N')
+  $job = @{ kind = 'echo'; payload = @{ number = $i } } | ConvertTo-Json
+  Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:8080/jobs/$id" -ContentType 'application/json' -Body $job
+}
+```
+
+A job starts as `pending`, becomes `running` when claimed, and ends as `succeeded` or `failed`. The API exposes the worker ID and timestamps after a claim. Unsupported job kinds stay pending until a matching worker is available.
+
+PostgreSQL selects and marks one job running in one statement. `FOR UPDATE SKIP LOCKED` lets a worker claim the next eligible row while another worker holds a row lock. The job handler runs after the statement releases its lock. A worker that exits abruptly may leave a job running. Expiring claims and retries are the next milestone.
+
 ## API
 
 | Request | Behavior |
@@ -57,4 +79,4 @@ go test -count=1 -v ./...
 go vet ./...
 ```
 
-The PostgreSQL tests check that concurrent submissions create one row, conflicting submissions preserve the original job, and jobs survive reopening the database connection. The HTTP validation tests also run without a database.
+The PostgreSQL tests check that concurrent submissions create one row, conflicting submissions preserve the original job, and jobs survive reopening the database connection. The worker tests hold two handlers open together and verify distinct job IDs. A separate test locks a pending row and verifies that a second database connection can claim another row before the first lock is released. The HTTP validation tests also run without a database.
