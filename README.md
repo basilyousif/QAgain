@@ -1,4 +1,4 @@
-# Distributed Task Queue
+# QAgain
 
 A PostgreSQL-backed task queue with concurrent Go workers. Submit a job over HTTP, see which worker claimed it, and watch a replacement worker recover it if the original process dies.
 
@@ -29,8 +29,8 @@ For `job-123`, PostgreSQL saves a pending row. Worker A claims it and keeps the 
 Install Go 1.26, Docker with Compose, and Git. The database listens on loopback port 55432. The API listens on loopback port 8080.
 
 ```powershell
-git clone https://github.com/basilyousif/distributed-task-queue.git
-cd distributed-task-queue
+git clone https://github.com/basilyousif/QAgain.git
+cd QAgain
 docker compose up -d --wait
 $env:DATABASE_URL = 'postgres://taskqueue:local-queue@127.0.0.1:55432/taskqueue?sslmode=disable'
 go run ./cmd/queue

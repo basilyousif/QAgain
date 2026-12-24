@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/basilyousif/distributed-task-queue/internal/queue"
+	"github.com/basilyousif/QAgain/internal/queue"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 

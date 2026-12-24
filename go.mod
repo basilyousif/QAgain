@@ -1,4 +1,4 @@
-module github.com/basilyousif/distributed-task-queue
+module github.com/basilyousif/QAgain
 
 go 1.26.0
 
