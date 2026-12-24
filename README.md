@@ -2,6 +2,28 @@
 
 A PostgreSQL-backed task queue with concurrent Go workers. Submit a job over HTTP, see which worker claimed it, and watch a replacement worker recover it if the original process dies.
 
+## System architecture
+
+```mermaid
+flowchart TD
+    Client["Client"]
+    API["Go HTTP API<br/>Submit jobs and read status"]
+    DB[("PostgreSQL<br/>Job rows, attempts, and lease deadlines")]
+
+    subgraph Workers["Go workers"]
+        direction LR
+        A["Worker A"]
+        B["Worker B"]
+    end
+
+    Client <-->|"PUT or GET a job"| API
+    API <-->|"Insert or look up a job"| DB
+    DB <-->|"Claim, renew, and finish"| A
+    DB <-->|"Claim, renew, and finish"| B
+```
+
+For `job-123`, PostgreSQL saves a pending row. Worker A claims it and keeps the lease alive while it works. If A crashes, Worker B can claim the same row on attempt 2 after the deadline. Both workers use the same database, so job status survives API and worker restarts.
+
 ## Quickstart
 
 Install Go 1.26, Docker with Compose, and Git. The database listens on loopback port 55432. The API listens on loopback port 8080.
